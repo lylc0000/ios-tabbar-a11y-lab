@@ -1,0 +1,53 @@
+name: TabBarA11yLab
+options:
+  bundleIdPrefix: com.a11ylab
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    TARGETED_DEVICE_FAMILY: "1,2"
+    ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+targets:
+  TabBarA11yLab:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes:
+          - Info.plist
+    settings:
+      base:
+        INFOPLIST_FILE: App/Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: com.a11ylab.TabBarA11yLab
+        PRODUCT_NAME: TabBarA11yLab
+        GENERATE_INFOPLIST_FILE: "NO"
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/Frameworks"
+  TabBarA11yLabUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+        excludes:
+          - Info.plist
+    dependencies:
+      - target: TabBarA11yLab
+    settings:
+      base:
+        INFOPLIST_FILE: UITests/Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: com.a11ylab.TabBarA11yLabUITests
+        TEST_TARGET_NAME: TabBarA11yLab
+        GENERATE_INFOPLIST_FILE: "NO"
+schemes:
+  TabBarA11yLab:
+    build:
+      targets:
+        TabBarA11yLab: all
+        TabBarA11yLabUITests: [test]
+    test:
+      targets:
+        - name: TabBarA11yLabUITests

@@ -1,0 +1,242 @@
+name: iOS TabBar Accessibility Matrix & IPA Build
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+    inputs:
+      test_compat_variants:
+        description: "同时测试 UIDesignRequiresCompatibility = false 与 true"
+        required: false
+        default: "true"
+        type: choice
+        options:
+          - "true"
+          - "false"
+
+jobs:
+  simulator-a11y-audit:
+    name: Simulator Accessibility Tree Audit (iOS 27.2 / 27.3)
+    runs-on: xcode-27
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Inspect installed Xcode and iOS Simulator runtimes
+        run: |
+          echo "=== Installed Xcode bundles ==="
+          ls -d /Applications/Xcode*.app || true
+          echo "=== Available Simulator Runtimes ==="
+          xcrun simctl list runtimes || true
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+
+      - name: Run 10-mode XCUITest across installed iOS 27.2 / 27.3 simulators
+        env:
+          TEST_BOTH_COMPAT: ${{ inputs.test_compat_variants || 'true' }}
+        run: |
+          set -euo pipefail
+          mkdir -p reports
+
+          if [ "$TEST_BOTH_COMPAT" = "true" ]; then
+            COMPAT_LIST=("false" "true")
+          else
+            COMPAT_LIST=("false")
+          fi
+
+          find_xcode_for_ios() {
+            local ver="$1"
+            for candidate in \
+              "/Applications/Xcode_${ver}.app" \
+              "/Applications/Xcode_${ver}.0.app" \
+              "/Applications/Xcode_${ver}_Release_Candidate.app" \
+              "/Applications/Xcode_${ver}_beta.app"; do
+              if [ -d "$candidate" ]; then
+                echo "$candidate"
+                return 0
+              fi
+            done
+            return 1
+          }
+
+          find_sim_udid() {
+            local ver="$1"
+            python3 scripts/find_simulator.py "$ver"
+          }
+
+          run_suite() {
+            local ios_ver="$1"
+            local xcode_app="$2"
+            local compat="$3"
+
+            echo ">>> Selecting Xcode: $xcode_app"
+            sudo xcode-select -s "$xcode_app/Contents/Developer"
+            xcodebuild -version
+
+            local sim_info
+            if ! sim_info=$(find_sim_udid "$ios_ver"); then
+              echo "⚠️ No available iPhone simulator found for iOS $ios_ver, skipping."
+              return 1
+            fi
+            local udid="${sim_info%%|*}"
+            local sim_name="${sim_info#*|}"
+            echo ">>> Using Simulator: $sim_name ($udid) on iOS $ios_ver [compat=$compat]"
+
+            /usr/libexec/PlistBuddy -c "Set :UIDesignRequiresCompatibility $compat" App/Info.plist
+            xcodegen generate
+
+            xcrun simctl boot "$udid" || true
+            xcrun simctl bootstatus "$udid" -b
+
+            local tag="ios_${ios_ver}_compat_${compat}"
+            local log_file="reports/${tag}.xcodebuild.log"
+            local out_dir="reports/${tag}"
+
+            set +e
+            xcodebuild test \
+              -project TabBarA11yLab.xcodeproj \
+              -scheme TabBarA11yLab \
+              -destination "id=${udid}" \
+              -resultBundlePath "reports/${tag}.xcresult" \
+              2>&1 | tee "$log_file"
+            local rc=${PIPESTATUS[0]}
+            set -e
+
+            echo "xcodebuild exit code for $tag: $rc"
+            python3 scripts/parse_and_diff_reports.py parse "$log_file" "$out_dir" "$compat"
+            xcrun simctl shutdown "$udid" || true
+            return 0
+          }
+
+          RAN_27_2=false
+          RAN_27_3=false
+
+          if XCODE_27_2=$(find_xcode_for_ios "27.2"); then
+            for compat in "${COMPAT_LIST[@]}"; do
+              if run_suite "27.2" "$XCODE_27_2" "$compat"; then
+                RAN_27_2=true
+              fi
+            done
+          else
+            echo "⚠️ Xcode 27.2 not found on runner."
+          fi
+
+          if XCODE_27_3=$(find_xcode_for_ios "27.3"); then
+            for compat in "${COMPAT_LIST[@]}"; do
+              if run_suite "27.3" "$XCODE_27_3" "$compat"; then
+                RAN_27_3=true
+              fi
+            done
+          else
+            echo "ℹ️ Xcode 27.3 not yet installed on this runner (tracking actions/runner-images#15534)."
+          fi
+
+          # Generate Diff reports if both 27.2 and 27.3 ran
+          if [ "$RAN_27_2" = "true" ] && [ "$RAN_27_3" = "true" ]; then
+            for compat in "${COMPAT_LIST[@]}"; do
+              if [ -f "reports/ios_27.2_compat_${compat}/summary.json" ] && [ -f "reports/ios_27.3_compat_${compat}/summary.json" ]; then
+                python3 scripts/parse_and_diff_reports.py diff \
+                  "reports/ios_27.2_compat_${compat}/summary.json" \
+                  "reports/ios_27.3_compat_${compat}/summary.json" \
+                  "reports/diff_27.2_vs_27.3_compat_${compat}.md"
+                cat "reports/diff_27.2_vs_27.3_compat_${compat}.md" >> "$GITHUB_STEP_SUMMARY"
+                echo "" >> "$GITHUB_STEP_SUMMARY"
+              fi
+            done
+          else
+            {
+              echo "## 模拟器运行状态"
+              echo "- iOS 27.2 模拟器基线已运行：\`$RAN_27_2\`"
+              echo "- iOS 27.3 模拟器已运行：\`$RAN_27_3\`（若为 \`false\`，表示 GitHub Actions \`xcode-27\` 镜像尚未推送 Xcode 27.3 运行时，上线后重新触发本工作流即可自动输出 27.2 vs 27.3 Diff）"
+              echo ""
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          # Append each generated Markdown summary to GitHub Step Summary
+          for md in reports/*/summary.md; do
+            if [ -f "$md" ]; then
+              cat "$md" >> "$GITHUB_STEP_SUMMARY"
+              echo "" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+
+      - name: Upload Accessibility Reports Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: a11y-simulator-reports
+          path: |
+            reports/*/summary.json
+            reports/*/summary.md
+            reports/*/trees/
+            reports/diff_*.md
+            reports/*.xcodebuild.log
+          retention-days: 30
+
+  build-unsigned-ipa:
+    name: Build Unsigned IPA (LiquidGlass & ClassicCompat)
+    runs-on: xcode-27
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+
+      - name: Build unsigned IPA packages for real-device A/B testing
+        run: |
+          set -euo pipefail
+          # Pick newest available Xcode (27.3 if present, otherwise 27.2)
+          if [ -d "/Applications/Xcode_27.3.app" ]; then
+            sudo xcode-select -s "/Applications/Xcode_27.3.app/Contents/Developer"
+          elif [ -d "/Applications/Xcode_27.2.app" ]; then
+            sudo xcode-select -s "/Applications/Xcode_27.2.app/Contents/Developer"
+          fi
+          xcodebuild -version
+
+          mkdir -p dist
+
+          build_ipa() {
+            local compat="$1"
+            local suffix="$2"
+            /usr/libexec/PlistBuddy -c "Set :UIDesignRequiresCompatibility $compat" App/Info.plist
+            xcodegen generate
+
+            rm -rf build_ios Payload
+            xcodebuild build \
+              -project TabBarA11yLab.xcodeproj \
+              -scheme TabBarA11yLab \
+              -configuration Release \
+              -sdk iphoneos \
+              -derivedDataPath build_ios \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY=""
+
+            mkdir -p Payload
+            cp -R build_ios/Build/Products/Release-iphoneos/TabBarA11yLab.app Payload/
+            zip -qry "dist/TabBarA11yLab-${suffix}.ipa" Payload
+            rm -rf Payload build_ios
+          }
+
+          build_ipa "false" "LiquidGlass-Unsigned"
+          build_ipa "true" "ClassicCompat-Unsigned"
+          ls -lh dist/
+
+      - name: Upload Unsigned IPAs
+        uses: actions/upload-artifact@v4
+        with:
+          name: TabBarA11yLab-Unsigned-IPAs
+          path: dist/*.ipa
+          retention-days: 30

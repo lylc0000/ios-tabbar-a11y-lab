@@ -1,0 +1,15 @@
+# Xcode / XcodeGen generated
+*.xcodeproj/
+*.xcworkspace/
+DerivedData/
+build/
+*.xcresult
+*.ipa
+
+# macOS / Windows
+.DS_Store
+Thumbs.db
+
+# Local reports
+reports/
+*.log
