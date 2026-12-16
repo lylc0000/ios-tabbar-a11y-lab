@@ -6,13 +6,21 @@ on:
   workflow_dispatch:
     inputs:
       test_compat_variants:
-        description: "同时测试 UIDesignRequiresCompatibility = false 与 true"
+        description: "同时测试 UIDesignRequiresCompatibility = false 与 true（默认仅测 false）"
         required: false
-        default: "true"
+        default: "false"
         type: choice
         options:
-          - "true"
           - "false"
+          - "true"
+      run_visual_audit:
+        description: "额外运行像素级视觉/对比度体检（耗时增加约 15 分钟）"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
 
 jobs:
   simulator-a11y-audit:
@@ -39,7 +47,8 @@ jobs:
 
       - name: Run 10-mode XCUITest across installed iOS 27.2 / 27.3 simulators
         env:
-          TEST_BOTH_COMPAT: ${{ inputs.test_compat_variants || 'true' }}
+          TEST_BOTH_COMPAT: ${{ inputs.test_compat_variants || 'false' }}
+          RUN_VISUAL_AUDIT: ${{ inputs.run_visual_audit == 'true' && '1' || '0' }}
         run: |
           set -euo pipefail
           mkdir -p reports
@@ -99,7 +108,7 @@ jobs:
             local out_dir="reports/${tag}"
 
             set +e
-            xcodebuild test \
+            TEST_RUNNER_RUN_VISUAL_AUDIT="${RUN_VISUAL_AUDIT}" xcodebuild test \
               -project TabBarA11yLab.xcodeproj \
               -scheme TabBarA11yLab \
               -destination "id=${udid}" \

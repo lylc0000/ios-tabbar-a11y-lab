@@ -10,6 +10,9 @@ build/
 .DS_Store
 Thumbs.db
 
-# Local reports
+# Local reports & Python cache
 reports/
+reports_run_*/
+__pycache__/
+*.pyc
 *.log

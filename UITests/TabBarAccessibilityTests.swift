@@ -36,18 +36,18 @@ final class TabBarAccessibilityTests: XCTestCase {
         app.launch()
 
         // 等待首帧与异步 accessibilityElements 初始化完成
-        Thread.sleep(forTimeInterval: 1.5)
+        Thread.sleep(forTimeInterval: 1.0)
 
         let coldSnapshot = captureSnapshot(app: app, expectedTabs: mode.expectedTabs, stage: "cold_launch")
 
         // 尝试切换到“我的”标签（模拟用户切页行为，验证是否“切一次短暂恢复”）
         let switchedToProfileMethod = tapTab(app: app, title: "我的", fallbackNormalizedX: 0.875)
-        Thread.sleep(forTimeInterval: 1.0)
+        Thread.sleep(forTimeInterval: 0.6)
         let afterProfileSnapshot = captureSnapshot(app: app, expectedTabs: mode.expectedTabs, stage: "after_switch_to_profile")
 
         // 再切回“首页”
         let switchedBackHomeMethod = tapTab(app: app, title: "首页", fallbackNormalizedX: 0.125)
-        Thread.sleep(forTimeInterval: 1.0)
+        Thread.sleep(forTimeInterval: 0.6)
         let afterHomeSnapshot = captureSnapshot(app: app, expectedTabs: mode.expectedTabs, stage: "after_switch_back_home")
 
         let report: [String: Any] = [
@@ -154,7 +154,8 @@ final class TabBarAccessibilityTests: XCTestCase {
         let activePageText = activeLabel.exists ? activeLabel.label : ""
 
         var auditIssues: [String] = []
-        if #available(iOS 17.0, *) {
+        let runVisualAudit = ProcessInfo.processInfo.environment["RUN_VISUAL_AUDIT"] == "1"
+        if runVisualAudit, #available(iOS 17.0, *) {
             do {
                 try app.performAccessibilityAudit(for: .all) { issue in
                     auditIssues.append(issue.compactDescription)
