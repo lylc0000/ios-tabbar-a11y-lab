@@ -26,7 +26,7 @@ jobs:
   simulator-a11y-audit:
     name: Simulator Accessibility Tree Audit (iOS 27.2 / 27.3)
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 55
 
     steps:
       - name: Checkout repository
@@ -76,7 +76,22 @@ jobs:
 
           find_sim_udid() {
             local ver="$1"
-            python3 scripts/find_simulator.py "$ver"
+            python3 scripts/find_simulator.py "$ver" --create-if-runtime-exists
+          }
+
+          ensure_sim_for_ios() {
+            local ver="$1"
+            local xcode_app="$2"
+            if find_sim_udid "$ver" >/dev/null 2>&1; then
+              echo ">>> iOS $ver simulator already available locally (no download needed)."
+              return 0
+            fi
+            echo ">>> Xcode $ver found at $xcode_app, but iOS $ver simulator runtime is missing. Downloading via xcodebuild -downloadPlatform iOS..."
+            sudo xcode-select -s "$xcode_app/Contents/Developer"
+            xcodebuild -downloadPlatform iOS || return 1
+            echo "=== Simulator Runtimes after download ==="
+            xcrun simctl list runtimes || true
+            find_sim_udid "$ver" >/dev/null 2>&1
           }
 
           run_suite() {
@@ -137,13 +152,17 @@ jobs:
           fi
 
           if XCODE_27_3=$(find_xcode_for_ios "27.3"); then
-            for compat in "${COMPAT_LIST[@]}"; do
-              if run_suite "27.3" "$XCODE_27_3" "$compat"; then
-                RAN_27_3=true
-              fi
-            done
+            if ensure_sim_for_ios "27.3" "$XCODE_27_3"; then
+              for compat in "${COMPAT_LIST[@]}"; do
+                if run_suite "27.3" "$XCODE_27_3" "$compat"; then
+                  RAN_27_3=true
+                fi
+              done
+            else
+              echo "⚠️ Xcode 27.3 exists, but failed to prepare iOS 27.3 simulator runtime."
+            fi
           else
-            echo "ℹ️ Xcode 27.3 not yet installed on this runner (tracking actions/runner-images#15534)."
+            echo "ℹ️ Xcode 27.3 not yet installed on this runner (waiting for image 20261216 rollout / PR #15547)."
           fi
 
           # Generate Diff reports if both 27.2 and 27.3 ran
