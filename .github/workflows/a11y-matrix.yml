@@ -21,6 +21,22 @@ on:
         options:
           - "false"
           - "true"
+      require_xcode_27_3:
+        description: "仅在抽中带 Xcode 27.3 的新机时执行（抽中旧机 10 秒内快速退出）"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+      skip_ipa_build:
+        description: "跳过未签名 IPA 打包，仅跑模拟器无障碍树对比"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
 
 jobs:
   simulator-a11y-audit:
@@ -33,11 +49,22 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Inspect installed Xcode and iOS Simulator runtimes
+        env:
+          REQUIRE_27_3: ${{ inputs.require_xcode_27_3 || 'false' }}
         run: |
           echo "=== Installed Xcode bundles ==="
           ls -d /Applications/Xcode*.app || true
+          echo "=== Disk space ==="
+          df -h / || true
           echo "=== Available Simulator Runtimes ==="
           xcrun simctl list runtimes || true
+          if [ "$REQUIRE_27_3" = "true" ]; then
+            if [ ! -d "/Applications/Xcode_27.3.app" ] && [ ! -d "/Applications/Xcode_27.3.0.app" ] && [ ! -d "/Applications/Xcode_27.3_Release_Candidate.app" ]; then
+              echo "::error::This runner does not have Xcode 27.3 yet (old image). Failing fast so we can retry."
+              exit 1
+            fi
+            echo "✅ Confirmed Xcode 27.3 is installed on this runner!"
+          fi
 
       - name: Install XcodeGen
         run: |
@@ -209,6 +236,7 @@ jobs:
 
   build-unsigned-ipa:
     name: Build Unsigned IPA (LiquidGlass & ClassicCompat)
+    if: ${{ inputs.skip_ipa_build != 'true' }}
     runs-on: xcode-27
     timeout-minutes: 20
 
