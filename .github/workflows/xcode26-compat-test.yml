@@ -1,0 +1,218 @@
+name: Old SDK (Xcode 26 + ClassicCompat) on iOS 27.2 vs 27.3
+
+on:
+  workflow_dispatch:
+    inputs:
+      compat_flag:
+        description: "UIDesignRequiresCompatibility 开关（true=传统非液态玻璃旧外观，false=液态玻璃）"
+        required: false
+        default: "true"
+        type: choice
+        options:
+          - "true"
+          - "false"
+
+jobs:
+  build-xcode26-binary:
+    name: Build Test Bundle & IPA with Xcode 26 (iOS 26.5 SDK)
+    runs-on: macos-26
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode 26 and install XcodeGen
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
+          xcodebuild -version
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+
+      - name: Build simulator test bundle with Xcode 26 SDK
+        env:
+          COMPAT_FLAG: ${{ inputs.compat_flag || 'true' }}
+        run: |
+          set -euo pipefail
+          /usr/libexec/PlistBuddy -c "Set :UIDesignRequiresCompatibility ${COMPAT_FLAG}" App/Info.plist
+          echo "=== App/Info.plist UIDesignRequiresCompatibility ==="
+          /usr/libexec/PlistBuddy -c "Print :UIDesignRequiresCompatibility" App/Info.plist
+
+          xcodegen generate
+          xcodebuild build-for-testing \
+            -project TabBarA11yLab.xcodeproj \
+            -scheme TabBarA11yLab \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build_x26
+
+          echo "=== Verify Mach-O LC_BUILD_VERSION (confirm iOS 26 SDK) ==="
+          otool -l build_x26/Build/Products/Debug-iphonesimulator/TabBarA11yLab.app/TabBarA11yLab | grep -A 5 LC_BUILD_VERSION || true
+
+          mkdir -p artifacts_x26
+          tar -czf artifacts_x26/xcode26-sim-products.tar.gz -C build_x26/Build Products
+          ls -lh artifacts_x26/
+
+      - name: Also build unsigned real-device IPA with Xcode 26 SDK
+        env:
+          COMPAT_FLAG: ${{ inputs.compat_flag || 'true' }}
+        run: |
+          set -euo pipefail
+          xcodebuild build \
+            -project TabBarA11yLab.xcodeproj \
+            -scheme TabBarA11yLab \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build_x26_ios \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+          mkdir -p Payload dist_x26
+          cp -R build_x26_ios/Build/Products/Release-iphoneos/TabBarA11yLab.app Payload/
+          zip -qry "dist_x26/TabBarA11yLab-Xcode26-Compat_${COMPAT_FLAG}-Unsigned.ipa" Payload
+          rm -rf Payload build_x26_ios
+          ls -lh dist_x26/
+
+      - name: Upload Xcode 26 simulator test bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcode26-sim-bundle
+          path: artifacts_x26/xcode26-sim-products.tar.gz
+          retention-days: 7
+
+      - name: Upload Xcode 26 Unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: TabBarA11yLab-Xcode26-Unsigned-IPA
+          path: dist_x26/*.ipa
+          retention-days: 30
+
+  run-xcode26-on-ios27:
+    name: Run Xcode 26 Binary on iOS 27.2 vs iOS 27.3 Simulators
+    needs: build-xcode26-binary
+    runs-on: xcode-27
+    timeout-minutes: 55
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Confirm Xcode 27.3 is present on runner
+        run: |
+          ls -d /Applications/Xcode*.app || true
+          if [ ! -d "/Applications/Xcode_27.3.app" ] && [ ! -d "/Applications/Xcode_27.3.0.app" ] && [ ! -d "/Applications/Xcode_27.3_Release_Candidate.app" ]; then
+            echo "::error::Old xcode-27 image without Xcode 27.3. Failing fast."
+            exit 1
+          fi
+          echo "✅ Confirmed Xcode 27.3 is installed!"
+
+      - name: Download Xcode 26 simulator test bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: xcode26-sim-bundle
+          path: x26_bundle
+
+      - name: Extract and run Xcode 26 binary on iOS 27.2 and iOS 27.3 simulators
+        env:
+          COMPAT_FLAG: ${{ inputs.compat_flag || 'true' }}
+        run: |
+          set -euo pipefail
+          mkdir -p x26_extracted reports
+          tar -xzf x26_bundle/xcode26-sim-products.tar.gz -C x26_extracted
+
+          XCTESTRUN=$(find x26_extracted/Products -maxdepth 1 -name "*.xctestrun" | head -n 1)
+          echo "Using xctestrun: $XCTESTRUN"
+          echo "=== Double-check binary LC_BUILD_VERSION ==="
+          otool -l x26_extracted/Products/Debug-iphonesimulator/TabBarA11yLab.app/TabBarA11yLab | grep -A 5 LC_BUILD_VERSION || true
+
+          find_xcode_for_ios() {
+            local ver="$1"
+            for candidate in \
+              "/Applications/Xcode_${ver}.app" \
+              "/Applications/Xcode_${ver}.0.app" \
+              "/Applications/Xcode_${ver}_Release_Candidate.app"; do
+              if [ -d "$candidate" ]; then
+                echo "$candidate"
+                return 0
+              fi
+            done
+            return 1
+          }
+
+          ensure_sim() {
+            local ver="$1"
+            local xcode_app="$2"
+            if python3 scripts/find_simulator.py "$ver" --create-if-runtime-exists >/dev/null 2>&1; then
+              return 0
+            fi
+            echo ">>> Downloading iOS $ver simulator runtime..."
+            sudo xcode-select -s "$xcode_app/Contents/Developer"
+            xcodebuild -downloadPlatform iOS
+            python3 scripts/find_simulator.py "$ver" --create-if-runtime-exists >/dev/null 2>&1
+          }
+
+          run_without_building() {
+            local ver="$1"
+            local xcode_app="$2"
+
+            sudo xcode-select -s "$xcode_app/Contents/Developer"
+            xcodebuild -version
+
+            local sim_info
+            sim_info=$(python3 scripts/find_simulator.py "$ver" --create-if-runtime-exists)
+            local udid="${sim_info%%|*}"
+            local sim_name="${sim_info#*|}"
+            echo ">>> Running Xcode 26 binary on $sim_name ($udid) [iOS $ver, compat=$COMPAT_FLAG]"
+
+            xcrun simctl boot "$udid" || true
+            xcrun simctl bootstatus "$udid" -b
+
+            local tag="x26sdk_on_ios_${ver}_compat_${COMPAT_FLAG}"
+            local log_file="reports/${tag}.xcodebuild.log"
+            local out_dir="reports/${tag}"
+
+            set +e
+            xcodebuild test-without-building \
+              -xctestrun "$XCTESTRUN" \
+              -destination "id=${udid}" \
+              -resultBundlePath "reports/${tag}.xcresult" \
+              2>&1 | tee "$log_file"
+            local rc=${PIPESTATUS[0]}
+            set -e
+
+            echo "xcodebuild test-without-building exit code ($tag): $rc"
+            python3 scripts/parse_and_diff_reports.py parse "$log_file" "$out_dir" "x26sdk_compat_${COMPAT_FLAG}"
+            xcrun simctl shutdown "$udid" || true
+          }
+
+          XCODE_27_2=$(find_xcode_for_ios "27.2")
+          XCODE_27_3=$(find_xcode_for_ios "27.3")
+
+          run_without_building "27.2" "$XCODE_27_2"
+          ensure_sim "27.3" "$XCODE_27_3"
+          run_without_building "27.3" "$XCODE_27_3"
+
+          python3 scripts/parse_and_diff_reports.py diff \
+            "reports/x26sdk_on_ios_27.2_compat_${COMPAT_FLAG}/summary.json" \
+            "reports/x26sdk_on_ios_27.3_compat_${COMPAT_FLAG}/summary.json" \
+            "reports/diff_x26sdk_27.2_vs_27.3.md"
+
+          cat "reports/diff_x26sdk_27.2_vs_27.3.md" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          cat "reports/x26sdk_on_ios_27.2_compat_${COMPAT_FLAG}/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          cat "reports/x26sdk_on_ios_27.3_compat_${COMPAT_FLAG}/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Xcode 26 Old-SDK Comparison Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcode26-on-ios27-reports
+          path: |
+            reports/*/summary.json
+            reports/*/summary.md
+            reports/*/trees/
+            reports/diff_*.md
+            reports/*.xcodebuild.log
+          retention-days: 30
