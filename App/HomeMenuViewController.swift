@@ -43,7 +43,7 @@ final class HomeMenuViewController: UITableViewController {
     }
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        return section == 0 ? "UIKit UITabBar 变体（6 种）" : "SwiftUI TabView 变体（4 种）"
+        return section == 0 ? "UIKit 栏控件变体（10 种：TabBar / Toolbar / NavBar）" : "SwiftUI TabView 变体（4 种）"
     }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {

@@ -8,6 +8,10 @@ enum TestMode: String, CaseIterable {
     case uikitHiddenOverlayStatic = "uikit_hidden_overlay_static"
     case uikitHiddenOverlayScroll = "uikit_hidden_overlay_scroll"
     case uikitManualA11yElements = "uikit_manual_a11y_elements"
+    case uikitToolbarNative = "uikit_toolbar_native"
+    case uikitToolbarCustomSubview = "uikit_toolbar_custom_subview"
+    case uikitNavBarNative = "uikit_navbar_native"
+    case uikitNavBarCustomSubview = "uikit_navbar_custom_subview"
 
     // SwiftUI TabView 变体 (4 种)
     case swiftuiLegacyTabItem = "swiftui_legacy_tabitem"
@@ -18,7 +22,9 @@ enum TestMode: String, CaseIterable {
     var isUIKit: Bool {
         switch self {
         case .uikitNative, .uikitCustomSubview, .uikitCustomCenterBtn,
-             .uikitHiddenOverlayStatic, .uikitHiddenOverlayScroll, .uikitManualA11yElements:
+             .uikitHiddenOverlayStatic, .uikitHiddenOverlayScroll, .uikitManualA11yElements,
+             .uikitToolbarNative, .uikitToolbarCustomSubview,
+             .uikitNavBarNative, .uikitNavBarCustomSubview:
             return true
         case .swiftuiLegacyTabItem, .swiftuiModernTab,
              .swiftuiHiddenCustomBar, .swiftuiPageOverlayBar:
@@ -40,6 +46,14 @@ enum TestMode: String, CaseIterable {
             return "UIKit-5：隐藏系统底栏 + 全屏滚流浮层（仿抖音）"
         case .uikitManualA11yElements:
             return "UIKit-6：自绘底栏 + 手动 accessibilityElements"
+        case .uikitToolbarNative:
+            return "UIKit-7：标准原生 UIToolbar"
+        case .uikitToolbarCustomSubview:
+            return "UIKit-8：魔改 UIToolbar（内部自绘子按钮）"
+        case .uikitNavBarNative:
+            return "UIKit-9：标准原生 UINavigationBar"
+        case .uikitNavBarCustomSubview:
+            return "UIKit-10：魔改 UINavigationBar（内部自绘子按钮）"
         case .swiftuiLegacyTabItem:
             return "SwiftUI-1：传统 TabView + .tabItem"
         case .swiftuiModernTab:
@@ -65,6 +79,14 @@ enum TestMode: String, CaseIterable {
             return "全屏分页 UICollectionView 之上盖半透明自定义底栏（含中间发布键）"
         case .uikitManualA11yElements:
             return "自定义底栏容器异步更新 accessibilityElements 与选中状态"
+        case .uikitToolbarNative:
+            return "标准 UINavigationController 底部 UIToolbar + UIBarButtonItem"
+        case .uikitToolbarCustomSubview:
+            return "隐藏 UIToolbar 原生项，在 UIToolbar 内部直接 addSubview 自定义按钮"
+        case .uikitNavBarNative:
+            return "标准 UINavigationBar + UIBarButtonItem"
+        case .uikitNavBarCustomSubview:
+            return "在 UINavigationBar 内部直接 addSubview 自定义按钮"
         case .swiftuiLegacyTabItem:
             return "iOS 13-17 传统 SwiftUI .tabItem 写法"
         case .swiftuiModernTab:

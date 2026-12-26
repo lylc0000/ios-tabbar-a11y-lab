@@ -61,6 +61,14 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             return UIKitHiddenOverlayTabBarController(useFullScreenScrollFeed: true)
         case .uikitManualA11yElements:
             return UIKitManualA11yTabBarController()
+        case .uikitToolbarNative:
+            return UIKitToolbarDemoFactory.makeNative()
+        case .uikitToolbarCustomSubview:
+            return UIKitToolbarDemoFactory.makeCustomSubview()
+        case .uikitNavBarNative:
+            return UIKitNavBarDemoFactory.makeNative()
+        case .uikitNavBarCustomSubview:
+            return UIKitNavBarDemoFactory.makeCustomSubview()
         case .swiftuiLegacyTabItem:
             return UIHostingController(rootView: SwiftUILegacyTabItemView())
         case .swiftuiModernTab:
