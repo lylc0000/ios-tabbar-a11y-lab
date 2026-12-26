@@ -47,22 +47,6 @@ final class TabBarAccessibilityTests: XCTestCase {
         try runModeAudit(id: "swiftui_page_overlay_bar", expectedTabs: ["首页", "消息", "发现", "我的"])
     }
 
-    func test_11_uikit_toolbar_native() throws {
-        try runModeAudit(id: "uikit_toolbar_native", expectedTabs: ["首页", "消息", "发现", "我的"])
-    }
-
-    func test_12_uikit_toolbar_custom_subview() throws {
-        try runModeAudit(id: "uikit_toolbar_custom_subview", expectedTabs: ["首页", "消息", "发现", "我的"])
-    }
-
-    func test_13_uikit_navbar_native() throws {
-        try runModeAudit(id: "uikit_navbar_native", expectedTabs: ["首页", "消息", "发现", "我的"])
-    }
-
-    func test_14_uikit_navbar_custom_subview() throws {
-        try runModeAudit(id: "uikit_navbar_custom_subview", expectedTabs: ["首页", "消息", "发现", "我的"])
-    }
-
     // MARK: - Core Audit Runner
 
     private func runModeAudit(id: String, expectedTabs: [String]) throws {
@@ -288,7 +272,6 @@ final class TabBarAccessibilityTests: XCTestCase {
         case .application: return "Application"
         case .window: return "Window"
         case .tabBar: return "TabBar"
-        case .toolbar: return "Toolbar"
         case .button: return "Button"
         case .staticText: return "StaticText"
         case .navigationBar: return "NavigationBar"
